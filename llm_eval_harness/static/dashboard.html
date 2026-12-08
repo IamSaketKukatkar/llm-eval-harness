@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>llm-eval-harness</title>
+<style>
+  :root {
+    --bg: #161a22;
+    --panel: #1c212b;
+    --raised: #242a36;
+    --line: #2d3442;
+    --text: #e7e9ee;
+    --muted: #8a92a3;
+    --judge: #d9a54a;     /* judge scores + primary action */
+    --human: #7fb0d9;     /* human panel */
+    --good: #5ec2a8;
+    --bad: #e06c6c;
+    --font: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --code: Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font); font-feature-settings: "tnum"; }
+  :focus-visible { outline: 2px solid var(--judge); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  .top { display: flex; align-items: center; gap: 14px; padding: 16px 28px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .mark { width: 30px; height: 30px; border-radius: 7px; background: var(--judge); color: #1a1406; display: grid; place-items: center; font-weight: 700; }
+  .top h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .top p { margin: 0; color: var(--muted); font-size: 13px; }
+  .grow { flex: 1; }
+  label.ctl { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 2px; }
+  select { font: inherit; font-size: 14px; color: var(--text); background: var(--raised); border: 1px solid transparent; border-radius: 8px; padding: 7px 10px; }
+  select:focus { border-color: #4b5466; outline: none; }
+  button { font: inherit; cursor: pointer; border: 0; }
+  .run { background: var(--judge); color: #1a1406; font-weight: 600; padding: 9px 18px; border-radius: 8px; align-self: flex-end; }
+  .run:hover { background: #e6b45c; } .run:disabled { opacity: .55; cursor: default; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 22px 28px 56px; }
+  .progress { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin: -8px 0 16px; visibility: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--judge); transition: width .3s; }
+  .progress.on { visibility: visible; }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--panel); border-radius: 12px; overflow: hidden; }
+  .kpi { padding: 18px 20px 16px; border-right: 1px solid var(--line); }
+  .kpi:last-child { border-right: 0; }
+  .kpi h2 { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .kpi .num { font-size: 32px; font-weight: 600; letter-spacing: -.5px; margin: 2px 0 0; }
+  .kpi .what { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--raised); margin-left: 6px; vertical-align: 6px; letter-spacing: 0; font-weight: 500; }
+
+  section { margin-top: 34px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 34px; margin-top: 34px; }
+  .cols section { margin-top: 0; }
+  h3 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; max-width: 760px; }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+
+  .crit { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .crit .name { font-size: 14px; font-weight: 500; }
+  .crit .name small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+  .pair { display: grid; grid-template-columns: 64px 1fr 92px; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .pair + .pair { margin-top: 4px; }
+  .track { position: relative; height: 14px; }
+  .track i { position: absolute; left: 0; height: 6px; border-radius: 3px; width: 0; transition: width .8s ease; }
+  .track i.j { top: 0; background: var(--judge); }
+  .track i.h { top: 8px; background: var(--human); }
+  .pair em { font-style: normal; text-align: right; color: var(--text); }
+
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 13px; font-weight: 500; color: var(--muted); padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 14px; }
+  td.n, th.n { text-align: right; }
+  .j { color: var(--judge); font-weight: 600; } .h { color: var(--human); font-weight: 600; }
+  .muted { color: var(--muted); }
+  .rank { color: var(--muted); font-size: 13px; }
+  .cell { display: inline-block; min-width: 46px; text-align: right; padding: 1px 6px; border-radius: 5px; }
+  .pairs { font-size: 12px; color: var(--muted); line-height: 1.55; }
+
+  .chart { background: var(--panel); border-radius: 12px; padding: 14px 16px 8px; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--muted); font: 12px var(--font); }
+  .heat td { text-align: center; font-size: 13px; padding: 7px 4px; }
+  .heat th { text-align: center; padding: 6px 4px; }
+  .heat th:first-child, .heat td:first-child { text-align: left; }
+
+  .hot { border-top: 1px solid var(--line); padding: 14px 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; }
+  .hot:last-child { border-bottom: 1px solid var(--line); }
+  .hot .id { font-size: 13px; color: var(--muted); }
+  .hot .id b { color: var(--text); font-weight: 600; font-size: 14px; display: block; }
+  .scores { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .chip { min-width: 26px; height: 26px; border-radius: 6px; display: inline-grid; place-items: center; font-weight: 600; font-size: 14px; }
+  .chip.j { background: rgba(217,165,74,.16); color: var(--judge); }
+  .chip.h { background: rgba(127,176,217,.14); color: var(--human); }
+  .vs { color: var(--muted); font-size: 12px; margin: 0 2px; }
+  .gap { font-size: 13px; margin-top: 6px; }
+  .gap.pos { color: var(--judge); } .gap.neg { color: var(--human); }
+  .q { font-size: 14px; margin: 0 0 6px; }
+  .resp { font: 13px/1.55 var(--code); color: #c6cad3; background: #141820; border-radius: 8px; padding: 9px 12px; white-space: pre-wrap; max-height: 7.8em; overflow: hidden; position: relative; cursor: pointer; }
+  .resp.open { max-height: none; }
+  .resp:not(.open)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2em; background: linear-gradient(transparent, #141820); }
+  .why { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .why b { color: var(--judge); font-weight: 500; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  .error { color: var(--bad); font-size: 13px; }
+
+  @media (max-width: 980px) {
+    .kpis { grid-template-columns: 1fr 1fr; } .cols { grid-template-columns: 1fr; } .hot { grid-template-columns: 1fr; }
+    .kpi:nth-child(2) { border-right: 0; } .kpi:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="mark" aria-hidden="true">E</div>
+  <div><h1>llm-eval-harness</h1><p>Rubric scoring with an LLM judge, checked against a human rating panel</p></div>
+  <div class="grow"></div>
+  <label class="ctl">Rubric <select id="rubric"></select></label>
+  <label class="ctl">Judge <select id="judge"></select></label>
+  <button class="run" id="runBtn">Run evaluation</button>
+</div>
+
+<main>
+  <div class="progress" id="progress"><i></i></div>
+  <p class="error" id="err" hidden></p>
+  <div id="content"><p class="empty">Loading…</p></div>
+</main>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const f2 = v => v == null ? "n/a" : (Math.abs(v) < 0.005 ? 0 : Number(v)).toFixed(2);
+const sign = v => { const n = Math.abs(v) < 0.005 ? 0 : Number(v); return (n > 0 ? "+" : "") + n.toFixed(2); };
+const api = (path, opts) => fetch(path, opts).then(async r => { const b = await r.json(); if (!r.ok) throw new Error(b.error || r.statusText); return b; });
+
+// agreement values: colour by strength, quietly
+function agreeCell(v) {
+  if (v == null) return `<span class="cell muted">n/a</span>`;
+  const t = Math.max(0, Math.min(1, v));
+  const bg = v < 0.4 ? `rgba(224,108,108,${0.10 + 0.18 * (0.4 - Math.max(v, 0)) / 0.4})` : `rgba(94,194,168,${0.06 + 0.22 * (t - 0.4) / 0.6})`;
+  return `<span class="cell" style="background:${bg}">${f2(v)}</span>`;
+}
+
+function kpis(rep, summary) {
+  const o = rep.agreement.overall, c = summary.counts;
+  return `<div class="kpis">
+    <div class="kpi"><h2>Responses scored</h2><div class="num">${rep.run.scored}</div>
+      <div class="what">${c.prompts} prompts × ${c.models} models, ${rep.agreement.criteria.length} criteria each</div></div>
+    <div class="kpi"><h2>Judge vs. human panel</h2><div class="num">${f2(o.judge_human_qwk)}<span class="tag">${esc(o.judge_human_qwk_label)}</span></div>
+      <div class="what">quadratic-weighted κ against the panel median; ${Math.round((o.exact_match || 0) * 100)}% exact matches</div></div>
+    <div class="kpi"><h2>Human inter-rater agreement</h2><div class="num">${f2(o.krippendorff_alpha)}<span class="tag">${esc(o.krippendorff_alpha_label)}</span></div>
+      <div class="what">Krippendorff's α (interval) across ${c.human_raters} raters, ${c.human_ratings} ratings</div></div>
+    <div class="kpi"><h2>Top model</h2><div class="num">${esc(rep.leaderboard[0]?.model || "n/a")}</div>
+      <div class="what">judge ${f2(rep.leaderboard[0]?.judge_score)} · humans ${f2(rep.leaderboard[0]?.human_score)} weighted, out of 5</div></div>
+  </div>`;
+}
+
+function criteria(rep) {
+  const by = {};
+  rep.criteria.forEach(r => (by[r.criterion] ??= { name: r.criterion_name, weight: r.weight, rows: [] }).rows.push(r));
+  const pct = v => v == null ? 0 : ((v - 1) / 4 * 100).toFixed(1);
+  return `<section><h3>Scores by criterion</h3>
+    <p class="note">Average score per model on each rubric criterion, judge against the mean of the human panel. Criteria are listed by weight.</p>
+    <div class="legend"><span style="--c:var(--judge)">Judge</span><span style="--c:var(--human)">Human panel</span></div>
+    ${Object.entries(by).map(([k, c]) => `<div class="crit">
+      <div class="name">${esc(c.name)}<small>weight ${Math.round(c.weight * 100)}%</small></div>
+      <div>${c.rows.map(r => `<div class="pair"><span>${esc(r.model)}</span>
+        <div class="track"><i class="j" data-w="${pct(r.judge_avg)}"></i><i class="h" data-w="${pct(r.human_avg)}"></i></div>
+        <em><span class="j">${f2(r.judge_avg)}</span> <span class="muted">/</span> <span class="h">${f2(r.human_avg)}</span></em></div>`).join("")}</div>
+    </div>`).join("")}</section>`;
+}
+
+function leaderboard(rep) {
+  const cats = {};
+  rep.categories.forEach(r => (cats[r.category] ??= {})[r.model] = r);
+  const models = rep.leaderboard.map(r => r.model);
+  return `<section><h3>Leaderboard</h3>
+    <p class="note">Weighted by the rubric (${esc(rep.run.rubric)}). "Fails" are responses the judge scored below 3.</p>
+    <table><thead><tr><th>Model</th><th class="n">Judge</th><th class="n">Humans</th><th class="n">Fails</th></tr></thead><tbody>
+    ${rep.leaderboard.map(r => `<tr><td>${esc(r.model)} <span class="rank">#${r.judge_rank}${r.judge_rank !== r.human_rank ? ` (humans #${r.human_rank})` : ""}</span></td>
+      <td class="n j">${f2(r.judge_score)}</td><td class="n h">${f2(r.human_score)}</td><td class="n">${r.judge_fails}</td></tr>`).join("")}
+    </tbody></table>
+    <h3 style="margin-top:26px">By prompt category</h3>
+    <table><thead><tr><th>Category</th>${models.map(m => `<th class="n">${esc(m)}</th>`).join("")}</tr></thead><tbody>
+    ${Object.entries(cats).map(([cat, row]) => `<tr><td>${esc(cat)}</td>${models.map(m => `<td class="n"><span class="j">${f2(row[m]?.judge_score)}</span> <span class="muted">/</span> <span class="h">${f2(row[m]?.human_score)}</span></td>`).join("")}</tr>`).join("")}
+    </tbody></table></section>`;
+}
+
+function agreement(rep) {
+  return `<section><h3>Agreement</h3>
+    <p class="note">Left half: do the human raters agree with each other? Right half: does the judge agree with them?
+    Fleiss' κ treats 4 vs. 5 as a full disagreement, so on skewed 1-5 data it reads much lower than Krippendorff's α, which weighs the distance between scores.</p>
+    <table><thead><tr><th>Criterion</th><th class="n">Fleiss κ</th><th class="n">Krippendorff α</th><th>Pairwise κ (quadratic)</th>
+      <th class="n">Judge QWK</th><th class="n">Spearman ρ</th><th class="n">MAE</th><th class="n">Within ±1</th></tr></thead><tbody>
+    ${rep.agreement.criteria.map(r => `<tr><td>${esc(r.criterion)}</td>
+      <td class="n">${agreeCell(r.fleiss_kappa)}</td><td class="n">${agreeCell(r.krippendorff_alpha)}</td>
+      <td class="pairs">${r.pairwise_kappa.map(p => `${esc(p.raters)} <b style="color:var(--text);font-weight:500">${f2(p.kappa)}</b>`).join("<br>")}</td>
+      <td class="n">${agreeCell(r.judge_human_qwk)}</td><td class="n">${agreeCell(r.judge_human_spearman)}</td>
+      <td class="n">${f2(r.judge_human_mae)}</td><td class="n">${r.within_one == null ? "n/a" : Math.round(r.within_one * 100) + "%"}</td></tr>`).join("")}
+    </tbody></table></section>`;
+}
+
+function drift(rep) {
+  const raters = [...new Set(rep.drift.map(r => r.rater))];
+  const batches = [...new Set(rep.drift.map(r => r.batch))].sort((a, b) => a - b);
+  if (!raters.length) return "";
+  const W = 560, H = 230, L = 44, R = 96, T = 16, B = 34;
+  const vals = rep.drift.map(r => r.mean_deviation);
+  const lim = Math.max(0.5, ...vals.map(Math.abs)) * 1.15;
+  const x = b => L + (batches.length < 2 ? 0 : (batches.indexOf(b) / (batches.length - 1)) * (W - L - R));
+  const y = v => T + (lim - v) / (2 * lim) * (H - T - B);
+  const colours = ["#7fb0d9", "#c9a0dc", "#d9a54a", "#5ec2a8", "#e06c6c"];
+  const ticks = [-lim, -lim / 2, 0, lim / 2, lim].map(v => Math.round(v * 10) / 10);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Rater deviation by batch">`;
+  ticks.forEach(t => svg += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="${t === 0 ? "#4a5263" : "#262c38"}"/><text x="${L - 8}" y="${y(t) + 4}" text-anchor="end">${t > 0 ? "+" : ""}${t}</text>`);
+  batches.forEach(b => {
+    const d = rep.drift.find(r => r.batch === b);
+    svg += `<text x="${x(b)}" y="${H - 10}" text-anchor="middle">batch ${b}${d?.rated_on ? " · " + d.rated_on.slice(5) : ""}</text>`;
+  });
+  raters.forEach((r, i) => {
+    const pts = rep.drift.filter(d => d.rater === r).sort((a, b) => a.batch - b.batch);
+    const c = colours[i % colours.length];
+    svg += `<polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.map(p => `${x(p.batch)},${y(p.mean_deviation)}`).join(" ")}"/>`;
+    pts.forEach(p => svg += `<circle cx="${x(p.batch)}" cy="${y(p.mean_deviation)}" r="3.5" fill="${c}"><title>${esc(r)} batch ${p.batch}: ${sign(p.mean_deviation)} (${p.ratings} ratings)</title></circle>`);
+    const last = pts[pts.length - 1];
+    svg += `<text x="${x(last.batch) + 10}" y="${y(last.mean_deviation) + 4}" style="fill:${c}">${esc(r)} ${sign(last.drift_from_first)}</text>`;
+  });
+  svg += `</svg>`;
+  return `<section><h3>Rater drift</h3>
+    <p class="note">Each rater's mean deviation from the other raters on the same items (leave-one-out), per annotation batch. A line moving away from 0 is a rater whose standard is changing; the label shows the change since batch 1.</p>
+    <div class="chart">${svg}</div></section>`;
+}
+
+function bias(rep) {
+  const raters = [...new Set(rep.bias.map(r => r.rater))];
+  const crits = [...new Set(rep.bias.map(r => r.criterion))];
+  const get = (r, c) => rep.bias.find(b => b.rater === r && b.criterion === c);
+  const bg = v => v >= 0 ? `rgba(127,176,217,${Math.min(.6, Math.abs(v) * .7)})` : `rgba(224,108,108,${Math.min(.6, Math.abs(v) * .7)})`;
+  return `<section><h3>Rater bias by criterion</h3>
+    <p class="note">Positive = more lenient than the rest of the panel, negative = harsher. Useful for targeted recalibration rather than retraining everyone.</p>
+    <table class="heat"><thead><tr><th>Rater</th>${crits.map(c => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
+    ${raters.map(r => `<tr><td>${esc(r)}</td>${crits.map(c => { const b = get(r, c); return `<td style="background:${b ? bg(b.mean_deviation) : "transparent"}">${b ? sign(b.mean_deviation) : ""}</td>`; }).join("")}</tr>`).join("")}
+    </tbody></table></section>`;
+}
+
+function hotspots(rep) {
+  if (!rep.hotspots.length) return "";
+  return `<section><h3>Largest judge-vs-human disagreements</h3>
+    <p class="note">Where the judge's score is furthest from the human mean. These are the cases to read before trusting the judge: they show which criteria it cannot see. Click a response to expand it.</p>
+    ${rep.hotspots.map(h => `<div class="hot">
+      <div class="id"><b>${esc(h.criterion)}</b>${esc(h.prompt_id)} · ${esc(h.model)} · ${esc(h.category)}
+        <div class="scores"><span class="chip j" title="judge">${h.judge_score}</span><span class="vs">vs</span>
+          ${Object.entries(h.human_scores).map(([r, s]) => `<span class="chip h" title="${esc(r)}">${s}</span>`).join("")}</div>
+        <div class="gap ${h.gap > 0 ? "pos" : "neg"}">judge ${h.gap > 0 ? "higher" : "lower"} by ${Math.abs(h.gap).toFixed(2)}${h.human_spread >= 2 ? " · humans split too" : ""}</div></div>
+      <div><p class="q">${esc(h.prompt)}</p><div class="resp" tabindex="0">${esc(h.response)}</div>
+        <div class="why"><b>Judge rationale:</b> ${esc(h.rationale || "none given")}</div></div>
+    </div>`).join("")}</section>`;
+}
+
+function history(runs) {
+  return `<section><h3>Run history</h3><table><thead><tr><th>Run</th><th>Rubric</th><th>Judge</th><th>Status</th><th>Finished (UTC)</th><th class="n">Judge QWK</th></tr></thead><tbody>
+    ${runs.map(r => `<tr><td>#${r.run_id}</td><td>${esc(r.rubric)}</td><td>${esc(r.judge)}</td><td class="${r.status === "failed" ? "error" : "muted"}">${esc(r.status)}${r.status === "running" ? ` ${r.scored}/${r.total}` : ""}</td>
+      <td class="muted">${esc(r.finished_at || "")}</td><td class="n">${f2(r.judge_human_qwk)}</td></tr>`).join("")}</tbody></table></section>`;
+}
+
+async function render() {
+  const [summary, rep, runs] = await Promise.all([api("/api/summary"), api("/api/report"), api("/api/runs")]);
+  fillControls(summary);
+  if (!rep.run) {
+    $("#content").innerHTML = `<p class="empty">No runs yet. Pick a rubric and a judge, then press <b>Run evaluation</b>.</p>`;
+    return;
+  }
+  $("#content").innerHTML = kpis(rep, summary)
+    + `<div class="cols">${criteria(rep)}${leaderboard(rep)}</div>`
+    + agreement(rep)
+    + `<div class="cols">${drift(rep)}${bias(rep)}</div>`
+    + hotspots(rep)
+    + history(runs);
+  requestAnimationFrame(() => document.querySelectorAll(".track i").forEach(i => i.style.width = i.dataset.w + "%"));
+  document.querySelectorAll(".resp").forEach(el => {
+    const toggle = () => el.classList.toggle("open");
+    el.addEventListener("click", toggle);
+    el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  });
+}
+
+let filled = false;
+function fillControls(s) {
+  if (filled) return;
+  $("#rubric").innerHTML = s.rubrics.map(r => `<option>${esc(r)}</option>`).join("");
+  $("#judge").innerHTML = s.judges.map(j => `<option value="${esc(j.name)}" ${j.ready ? "" : "disabled"}>${esc(j.name)}${j.ready ? "" : " (needs " + esc(j.needs.split(" ")[0]) + ")"}</option>`).join("");
+  filled = true;
+}
+
+async function runEval() {
+  const btn = $("#runBtn"), bar = $("#progress"), err = $("#err");
+  err.hidden = true;
+  btn.disabled = true; btn.textContent = "Running…";
+  bar.classList.add("on"); $("i", bar).style.width = "0";
+  try {
+    const { run_id } = await api("/api/run", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rubric: $("#rubric").value, judge: $("#judge").value }) });
+    for (;;) {
+      const r = await api(`/api/runs/${run_id}`);
+      $("i", bar).style.width = (r.total ? r.scored / r.total * 100 : 0) + "%";
+      if (r.status === "done") break;
+      if (r.status === "failed") throw new Error(r.error || "run failed");
+      await new Promise(res => setTimeout(res, 400));
+    }
+    await render();
+  } catch (e) {
+    err.textContent = e.message; err.hidden = false;
+  } finally {
+    btn.disabled = false; btn.textContent = "Run evaluation";
+    setTimeout(() => bar.classList.remove("on"), 600);
+  }
+}
+
+$("#runBtn").addEventListener("click", runEval);
+render().catch(e => { $("#content").innerHTML = `<p class="empty error">${esc(e.message)}</p>`; });
+</script>
+</body>
+</html>
