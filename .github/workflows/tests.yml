@@ -1,0 +1,34 @@
+name: tests
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install pytest
+      - run: pytest -q
+
+  smoke:
+    # end-to-end run with the offline judge: no API key needed
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Evaluate the sample dataset
+        run: python -m llm_eval_harness run
+      - name: Report
+        run: python -m llm_eval_harness report --top 10 | tee report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: report.txt
