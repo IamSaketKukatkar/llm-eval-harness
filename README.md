@@ -199,7 +199,7 @@ llm_eval_harness/
 rubrics/           assistant_quality.toml, safety_first.toml
 data/sample/       synthetic prompts, responses, simulated ratings
 scripts/           make_sample_ratings.py
-tests/             28 tests: statistics, rubrics, judges, views, CLI, web API
+tests/             29 tests: statistics, rubrics, judges, views, CLI, web API
 ```
 
 ## Tests and CI
