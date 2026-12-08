@@ -1,19 +1,34 @@
 """SQLite connection, schema and the small upserts the loaders and runner need."""
 import json
 import sqlite3
+import threading
 from pathlib import Path
 
 SQL_DIR = Path(__file__).parent / "sql"
+_ready = set()                 # database files whose schema this process has already set up
+_ready_lock = threading.Lock()
+
+
+def _create_schema(con):
+    # one IMMEDIATE transaction, so two connections never drop/create the views at the same time
+    script = (SQL_DIR / "schema.sql").read_text() + "\n" + (SQL_DIR / "views.sql").read_text()
+    script = script.replace("PRAGMA foreign_keys = ON;", "")
+    con.executescript("BEGIN IMMEDIATE;\n" + script + "\nCOMMIT;")
 
 
 def connect(path="eval.db"):
     con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
-    if str(path) != ":memory:":
-        con.execute("PRAGMA journal_mode = WAL")   # the dashboard reads while a run writes
-    con.executescript((SQL_DIR / "schema.sql").read_text())
-    con.executescript((SQL_DIR / "views.sql").read_text())
+    key = str(path)
+    if key == ":memory:":
+        _create_schema(con)
+        return con
+    con.execute("PRAGMA journal_mode = WAL")       # the dashboard reads while a run writes
+    with _ready_lock:
+        if key not in _ready or not Path(key).exists():
+            _create_schema(con)
+            _ready.add(key)
     return con
 
 

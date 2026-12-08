@@ -28,6 +28,18 @@ def _log(text):
     print(f"{datetime.now():%H:%M:%S}  {text}", flush=True)
 
 
+def mark_failed(db_path, run_id, exc):
+    """Make sure a crashed run never stays 'running' (execute_run records most failures itself)."""
+    try:
+        con = db.connect(db_path)
+        con.execute("UPDATE runs SET status = 'failed', error = COALESCE(error, ?) WHERE id = ? AND status = 'running'",
+                    (str(exc)[:500], run_id))
+        con.commit()
+        con.close()
+    except Exception:
+        pass
+
+
 class App:
     """Holds configuration and starts runs; one instance per server."""
 
@@ -76,15 +88,18 @@ class App:
             raise
 
         def work():
-            con = self.con()
+            con = None
             try:
+                con = self.con()
                 _log(f"run {run_id}: {judge.name} on {rubric.name} v{rubric.version}")
                 execute_run(con, run_id, rubric, judge)
                 _log(f"run {run_id}: done")
-            except Exception as exc:          # recorded on the run row by execute_run
+            except Exception as exc:
                 _log(f"run {run_id}: failed: {exc}")
+                mark_failed(self.db_path, run_id, exc)
             finally:
-                con.close()
+                if con is not None:
+                    con.close()
                 self.lock.release()
 
         threading.Thread(target=work, daemon=True).start()
