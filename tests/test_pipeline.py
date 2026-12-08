@@ -135,3 +135,27 @@ def test_web_api_runs_an_evaluation(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_concurrent_connections_do_not_race_on_schema(tmp_path, monkeypatch):
+    # the dashboard opens a connection per request while a run thread opens its own;
+    # schema setup must not drop a view another connection is creating
+    path = tmp_path / "race.db"
+    errors = []
+
+    def worker():
+        try:
+            con = db.connect(path)
+            con.execute("SELECT COUNT(*) FROM v_model_leaderboard").fetchone()
+            con.close()
+        except Exception as exc:              # pragma: no cover - only on failure
+            errors.append(exc)
+
+    for _ in range(3):
+        monkeypatch.setattr(db, "_ready", set())
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert errors == []
