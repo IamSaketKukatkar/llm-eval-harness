@@ -24,9 +24,11 @@ def connect(path="eval.db"):
     if key == ":memory:":
         _create_schema(con)
         return con
-    con.execute("PRAGMA journal_mode = WAL")       # the dashboard reads while a run writes
     with _ready_lock:
-        if key not in _ready or not Path(key).exists():
+        if key not in _ready:
+            # WAL lets the dashboard read while a run writes. It is stored in the file, so it is
+            # set once here, where no other connection of this process can hold the database.
+            con.execute("PRAGMA journal_mode = WAL")
             _create_schema(con)
             _ready.add(key)
     return con
